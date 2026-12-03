@@ -1,5 +1,4 @@
-# Shared code of the three project notebooks (Group 30).
-# Notebook 1 explains and checks every step, notebooks 2 and 3 import the steps from here.
+#preprocessing.py
 import numpy as np
 import pandas as pd
 
@@ -8,6 +7,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.model_selection import TimeSeriesSplit
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
+from sklearn.base import BaseEstimator, TransformerMixin
 
 TARGET = "repeat_purchase_90d"
 RANDOM_STATE = 42
@@ -88,6 +88,23 @@ def fill_structural_gaps(purchases, fill_value=0):
     purchases["has_gap_history"] = (prior_count >= 2).astype(int)
     return purchases
 
+# clips each column to quantiles learned on the training rows, missing values stay missing
+class QuantileCapper(BaseEstimator, TransformerMixin):
+    def __init__(self, lower=0.01, upper=0.99):
+        self.lower = lower
+        self.upper = upper
+
+    def fit(self, X, y=None):
+        values = np.asarray(X, dtype=float)
+        self.low_ = np.nanquantile(values, self.lower, axis=0)
+        self.high_ = np.nanquantile(values, self.upper, axis=0)
+        return self
+
+    def transform(self, X):
+        return np.clip(np.asarray(X, dtype=float), self.low_, self.high_)
+
+    def get_feature_names_out(self, input_features=None):
+        return np.asarray(input_features, dtype=object)
 
 # new features that only use values of the same row
 def add_row_features(purchases):
@@ -194,10 +211,11 @@ def winsorize(train, test, columns, lower=0.01, upper=0.99):
 # imputation, log1p and scaling for numbers, "missing" and one-hot for categories
 # the defaults are the choices of the project, the arguments exist to test other values
 def build_preprocessor(numeric, flags, categorical, use_log=True, scaler=StandardScaler,
-                       impute="median", min_frequency=30):
-    log_columns = [col for col in numeric if col not in PLAIN_COLUMNS] if use_log else []
-    plain_columns = [col for col in numeric if col not in log_columns]
-    log_steps = Pipeline([
+                       impute="median", min_frequency=30, cap=None):
+    log_columns = [column for column in numeric if column not in PLAIN_COLUMNS] if use_log else []
+    plain_columns = [column for column in numeric if column not in log_columns]
+    capping = [("capper", QuantileCapper(*cap))] if cap else []
+    log_steps = Pipeline(capping + [
         ("imputer", SimpleImputer(strategy=impute)),
         ("log1p", FunctionTransformer(log_amount, feature_names_out="one-to-one")),
         ("scaler", scaler()),
@@ -227,9 +245,9 @@ def build_pipeline(model, numeric, flags, categorical, **prep_options):
     ])
 
 
-# TimeSeriesSplit with a gap in days: train on the past, validate on the next period
-# a training row only stays if its 90-day target window ends before the validation period starts,
-# otherwise its target would already know purchases from the validation period
+# TimeSeriesSplit with a gap in days: train on the past, validate on the next period.
+# A training row is kept only if its 90-day target window ends before the validation period starts.
+# Otherwise its label would already include purchases from the validation period (leakage).
 def time_folds(dates, n_splits, gap_days=90):
     dates = pd.to_datetime(dates).reset_index(drop=True)
     folds = []
