@@ -32,7 +32,7 @@
     "month"
   ],
   "cv_f1": 0.7533,
-  "cv_f1_std": 0.0134,
+  "cv_f1_std": 0.0155,
   "cv_auc": 0.8001,
   "holdout_f1": 0.7874,
   "holdout_auc": 0.8178
