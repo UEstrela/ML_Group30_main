@@ -34,8 +34,15 @@ STRUCTURAL_FLAGS = ["is_first_purchase", "has_gap_history"]
 ROW_FLAGS = ["zero_cost"]
 PURCHASE_CATEGORIES = ["payment_type", "salesperson", "month"]
 
+# discount history and recent rhythm of the customer, only used in the experiment of Notebook 2
+DISCOUNT_HISTORY = ["prior_mean_discount_rate", "prior_mean_line_discount_rate", "prior_discount_share",
+                    "first_discount_rate", "first_net_value"]
+RECENT_RHYTHM = ["recent_mean_gap_days"]
+
 # shares between 0 and 1 and the noise column are scaled without log1p
-PLAIN_COLUMNS = ["discount_rate", "prior_repeat_share", "recent_repeat_share", "random_noise"]
+PLAIN_COLUMNS = ["discount_rate", "prior_repeat_share", "recent_repeat_share", "random_noise",
+                 "prior_mean_discount_rate", "prior_mean_line_discount_rate", "prior_discount_share",
+                 "first_discount_rate"]
 
 # number of earlier purchases a history value needs before it can exist
 PURCHASES_NEEDED = {"days_since_previous_purchase": 1, "prior_mean_purchase_value": 1,
@@ -157,6 +164,36 @@ def add_customer_history(purchases):
     for rows in ordered.groupby("customer_id").indices.values():
         ordered.iloc[rows, last_year] = count_purchases_between(day_number[rows], 365, 275)
         ordered.iloc[rows, two_years] = count_purchases_between(day_number[rows], 730, 640)
+    return ordered.loc[purchases.index].drop(columns="purchase_day")
+
+
+# discount history and recent rhythm, built like add_customer_history from earlier purchases of the same customer;
+# a first purchase gets 0. Not part of prepare_purchases: the function runs on prepared purchases
+def add_discount_and_rhythm_history(purchases):
+    purchases = purchases.copy()
+    purchases["purchase_day"] = pd.to_datetime(purchases["purchase_date"])
+    ordered = purchases.sort_values(["customer_id", "purchase_day"], kind="stable")
+    customer = ordered["customer_id"]
+    earlier_purchases = ordered.groupby(customer).cumcount()
+    line_discount_rate = (ordered["Total Desc_ Linha"] / ordered["Total Bruto"].replace(0, np.nan)).fillna(0)
+    has_discount = (ordered["discount_rate"] > 0).astype(float)
+
+    # mean over the earlier purchases only: the running sum without the current row
+    def earlier_mean(values):
+        earlier_sum = values.groupby(customer).cumsum() - values
+        return (earlier_sum / earlier_purchases.replace(0, np.nan)).fillna(0)
+
+    ordered["prior_mean_discount_rate"] = earlier_mean(ordered["discount_rate"])
+    ordered["prior_mean_line_discount_rate"] = earlier_mean(line_discount_rate)
+    ordered["prior_discount_share"] = earlier_mean(has_discount)
+    is_later = earlier_purchases > 0
+    ordered["first_discount_rate"] = ordered.groupby(customer)["discount_rate"].transform("first").where(is_later, 0)
+    ordered["first_net_value"] = ordered.groupby(customer)["Total Liquido"].transform("first").where(is_later, 0)
+
+    # mean of the last three gaps, the gap before the current purchase included
+    gap = ordered["days_since_previous_purchase"].where(ordered["prior_purchase_count"] >= 1)
+    recent_gap = gap.groupby(customer).rolling(3, min_periods=1).mean().reset_index(level=0, drop=True)
+    ordered["recent_mean_gap_days"] = recent_gap.fillna(0)
     return ordered.loc[purchases.index].drop(columns="purchase_day")
 
 
