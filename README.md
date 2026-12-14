@@ -7,7 +7,7 @@ Machine Learning 1 group project (Master in Data Science, NOVA IMS, 2026/2027)
 ## Repository structure
 
 ```
-ML_Group30/
+ML_Group30_main/
 ├── data/
 │   ├── raw/          # train.csv, test.csv, clientes.csv, sample_submission.csv
 │   └── interim/      # purchases_train.csv, written by Notebook 1
@@ -18,7 +18,7 @@ ML_Group30/
 │   ├── Project_Group30_3_openended_deployment.ipynb
 │   ├── Project_Group30_experiments.ipynb
 │   └── preprocessing.py
-├── results/          # submission files, written by Notebook 3
+├── results/          # submission file, written by Notebook 3
 └── environment.yml
 ```
 
